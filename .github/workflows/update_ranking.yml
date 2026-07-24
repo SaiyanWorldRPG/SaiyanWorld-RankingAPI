@@ -3,6 +3,10 @@ name: Update Ranking
 on:
   schedule:
     - cron: "*/10 * * * *"
+  workflow_dispatch: # Permite rodar o script manualmente clicando num botão no GitHub
+
+permissions:
+  contents: write # Garante que o bot tem permissão para fazer o git push
 
 jobs:
   update:
@@ -10,9 +14,8 @@ jobs:
 
     steps:
       - name: Baixar repositório
-        uses: actions/checkout@v3
-        with:
-          persist-credentials: false
+        uses: actions/checkout@v4
+        # Removi o "persist-credentials: false" para que o Actions gerencie a autenticação
 
       - name: Garantir que ranking.json existe
         run: |
@@ -34,6 +37,5 @@ jobs:
           git config --global user.email "bot@example.com"
           git add ranking.json
           git commit -m "Ranking atualizado automaticamente" || echo "Nada para commitar"
-          git push https://$GH_TOKEN@github.com/SaiyanWorldRPG/SaiyanWorld-RankingAPI.git HEAD:main
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          # O push agora é super simples porque o "checkout" já cuidou do token
+          git push origin HEAD:main
