@@ -1,18 +1,4 @@
 {
   "players": {
-    "42834": {
-      "player_id": 42834,
-      "player_name": "Black",
-      "score": 1350,
-      "outfit": 65,
-      "timestamp": "2026-07-22 13:35:34 -0300"
-    },
-    "61281": {
-      "player_id": 61281,
-      "player_name": "Maker",
-      "score": 930,
-      "outfit": 48,
-      "timestamp": "2026-07-19 10:29:56 -0300"
-    }
   }
 }
