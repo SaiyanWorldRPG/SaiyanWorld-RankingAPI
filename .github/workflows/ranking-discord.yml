@@ -1,0 +1,28 @@
+name: Publicar Ranking no Discord
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "ranking.json"
+  workflow_dispatch:
+
+jobs:
+  publish-ranking:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4 #
+
+      - name: Configurar Ruby
+        uses: ruby/setup-ruby@v1 #
+        with:
+          ruby-version: "3.3" #
+
+      - name: Enviar ranking atualizado para o Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          RANKING_FILE: "ranking.json"
+          TOP_LIMIT: "15"
+        run: ruby scripts/publish_ranking_discord.rb
