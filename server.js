@@ -11,6 +11,10 @@ top_limit         = (ENV["TOP_LIMIT"] || "15").to_i.clamp(1, 50)
 abort "DISCORD_WEBHOOK_URL não configurado." if webhook_url.empty?
 abort "Arquivo #{ranking_file} não encontrado." unless File.exist?(ranking_file)
 
+def entry_key(entry)
+  entry[:id].empty? ? "name:#{entry[:name].downcase}" : "id:#{entry[:id]}"
+end
+
 def extract_top(path, limit)
   return [] if path.nil? || path.empty? || !File.exist?(path)
 
@@ -35,12 +39,43 @@ def extract_top(path, limit)
   end
 end
 
+def build_change_summary(current_top, previous_top)
+  return [] if previous_top.empty?
+
+  prev_by_key = {}
+  previous_top.each { |e| prev_by_key[entry_key(e)] = e }
+
+  highlights = []
+
+  current_top.each do |curr|
+    prev = prev_by_key[entry_key(curr)]
+
+    if prev.nil?
+      highlights << "Novo no Top: **#{curr[:name]}** em **##{curr[:pos]}** (`#{curr[:score]}` pts)"
+      next
+    end
+
+    pos_diff   = prev[:pos] - curr[:pos]     # > 0 significa que subiu (ex: de #5 para #2 => +3)
+    score_diff = curr[:score] - prev[:score] # > 0 significa que ganhou pontos
+
+    if pos_diff > 0 && score_diff > 0
+      highlights << "**#{curr[:name]}** subiu para **##{curr[:pos]}** (+#{pos_diff} pos, `+#{score_diff}` pts)"
+    elsif pos_diff > 0
+      highlights << "**#{curr[:name]}** subiu para **##{curr[:pos]}** (+#{pos_diff} pos)"
+    elsif score_diff > 0
+      highlights << "**#{curr[:name]}** aumentou o score (`+#{score_diff}` pts em **##{curr[:pos]}**)"
+    end
+  end
+
+  highlights.first(8)
+end
+
 current_top = extract_top(ranking_file, top_limit)
+changes = []
 
 if !prev_ranking_file.empty? && File.exist?(prev_ranking_file)
   previous_top = extract_top(prev_ranking_file, top_limit)
 
-  # Compara posição, id, nome e score do Top N (ignora timestamp e alterações fora do Top)
   norm_curr = current_top.map { |e| [e[:pos], e[:id], e[:name], e[:score]] }
   norm_prev = previous_top.map { |e| [e[:pos], e[:id], e[:name], e[:score]] }
 
@@ -48,22 +83,32 @@ if !prev_ranking_file.empty? && File.exist?(prev_ranking_file)
     puts "Sem mudança real no Top #{top_limit}. Envio ao Discord ignorado."
     exit 0
   end
+
+  changes = build_change_summary(current_top, previous_top)
 end
 
 lines = current_top.map do |entry|
   "**##{entry[:pos]}** — #{entry[:name]} (`#{entry[:score]}` pts)"
 end
 
-payload = {
-  "embeds" => [
+embed = {
+  "title"       => "Ranking Global — Top #{current_top.size}",
+  "description" => lines.empty? ? "Nenhum jogador no ranking." : lines.join("\n"),
+  "color"       => 16766720,
+  "timestamp"   => Time.now.utc.iso8601
+}
+
+unless changes.empty?
+  embed["fields"] = [
     {
-      "title"       => "Ranking Global — Top #{current_top.size}",
-      "description" => lines.empty? ? "Nenhum jogador no ranking." : lines.join("\n"),
-      "color"       => 16766720,
-      "timestamp"   => Time.now.utc.iso8601
+      "name"   => "Mudanças no Top",
+      "value"  => changes.join("\n"),
+      "inline" => false
     }
   ]
-}
+end
+
+payload = { "embeds" => [embed] }
 
 uri  = URI.parse(webhook_url)
 http = Net::HTTP.new(uri.host, uri.port)
