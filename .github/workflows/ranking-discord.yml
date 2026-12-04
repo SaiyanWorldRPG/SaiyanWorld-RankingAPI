@@ -12,17 +12,30 @@ jobs:
   publish-ranking:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar código do repositório
-        uses: actions/checkout@v4 #
+      - name: Baixar código e commit anterior
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Extrair ranking.json anterior (se existir)
+        id: prev_ranking
+        run: |
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1 && git cat-file -e HEAD~1:ranking.json 2>/dev/null; then
+            git show HEAD~1:ranking.json > /tmp/ranking_prev.json
+            echo "has_prev=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_prev=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Configurar Ruby
-        uses: ruby/setup-ruby@v1 #
+        uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.3" #
+          ruby-version: "3.3"
 
-      - name: Enviar ranking atualizado para o Discord
+      - name: Comparar Top e publicar no Discord se houver mudança
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           RANKING_FILE: "ranking.json"
+          PREV_RANKING_FILE: ${{ steps.prev_ranking.outputs.has_prev == 'true' && '/tmp/ranking_prev.json' || '' }}
           TOP_LIMIT: "15"
         run: ruby scripts/publish_ranking_discord.rb
