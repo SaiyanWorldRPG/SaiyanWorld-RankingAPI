@@ -1,50 +1,85 @@
 require "json"
 require "net/http"
 require "uri"
+require "time"
 
-WEBHOOK_URL = ENV["DISCORD_WEBHOOK_URL"] || "https://discord.com/api/webhooks/SEU_ID/SEU_TOKEN"
-RANKING_FILE = "ranking.json"
-TOP_N = 10
+webhook_url       = ENV["DISCORD_WEBHOOK_URL"].to_s.strip
+ranking_file      = ENV["RANKING_FILE"] || "ranking.json"
+prev_ranking_file = ENV["PREV_RANKING_FILE"].to_s.strip
+top_limit         = (ENV["TOP_LIMIT"] || "15").to_i.clamp(1, 50)
 
-abort "Configure DISCORD_WEBHOOK_URL antes de rodar." if WEBHOOK_URL.nil? || WEBHOOK_URL.include?("SEU_ID")
+abort "DISCORD_WEBHOOK_URL não configurado." if webhook_url.empty?
+abort "Arquivo #{ranking_file} não encontrado." unless File.exist?(ranking_file)
 
-raw = JSON.parse(File.read(RANKING_FILE, encoding: "UTF-8"))
-players = (raw["players"] || {}).values.select { |p| p.is_a?(Hash) }
-top = players.sort_by { |p| -p["score"].to_i }.first(TOP_N)
+def extract_top(path, limit)
+  return [] if path.nil? || path.empty? || !File.exist?(path)
 
-lines = top.each_with_index.map do |p, idx|
-  medal = case idx
-          when 0 then "1."
-          when 1 then "2."
-          when 2 then "3."
-          else "#{idx + 1}."
-          end
-  name  = p["player_name"].to_s.strip
-  score = p["score"].to_i
-  "**#{medal} #{name}** — `#{score}` pts"
+  raw = JSON.parse(File.read(path, encoding: "UTF-8"))
+  players_hash = raw.is_a?(Hash) && raw["players"].is_a?(Hash) ? raw["players"] : {}
+
+  players_hash.values
+              .select { |p| p.is_a?(Hash) }
+              .sort_by { |p| -p["score"].to_i }
+              .first(limit)
+              .each_with_index.map do |p, idx|
+    pid   = p["player_id"].to_s.strip
+    name  = p["player_name"].to_s.strip
+    name  = "Jogador" if name.empty?
+    score = p["score"].to_i
+    {
+      pos:   idx + 1,
+      id:    pid,
+      name:  name,
+      score: score
+    }
+  end
+end
+
+current_top = extract_top(ranking_file, top_limit)
+
+if !prev_ranking_file.empty? && File.exist?(prev_ranking_file)
+  previous_top = extract_top(prev_ranking_file, top_limit)
+
+  # Compara posição, id, nome e score do Top N (ignora timestamp e alterações fora do Top)
+  norm_curr = current_top.map { |e| [e[:pos], e[:id], e[:name], e[:score]] }
+  norm_prev = previous_top.map { |e| [e[:pos], e[:id], e[:name], e[:score]] }
+
+  if norm_curr == norm_prev
+    puts "Sem mudança real no Top #{top_limit}. Envio ao Discord ignorado."
+    exit 0
+  end
+end
+
+lines = current_top.map do |entry|
+  "**##{entry[:pos]}** — #{entry[:name]} (`#{entry[:score]}` pts)"
 end
 
 payload = {
   "embeds" => [
     {
-      "title"       => "Ranking Global — Top #{top.size}",
-      "description" => lines.empty? ? "Nenhum jogador registrado." : lines.join("\n"),
-      "color"       => 16766720, # Dourado (#FFD700)
+      "title"       => "Ranking Global — Top #{current_top.size}",
+      "description" => lines.empty? ? "Nenhum jogador no ranking." : lines.join("\n"),
+      "color"       => 16766720,
       "timestamp"   => Time.now.utc.iso8601
     }
   ]
 }
 
-uri  = URI(WEBHOOK_URL)
+uri  = URI.parse(webhook_url)
 http = Net::HTTP.new(uri.host, uri.port)
 http.use_ssl = true
+http.open_timeout = 10
+http.read_timeout = 10
 
-req = Net::HTTP::Post.new(uri.request_uri, { "Content-Type" => "application/json" })
+req = Net::HTTP::Post.new(uri.request_uri, {
+  "Content-Type" => "application/json",
+  "User-Agent"   => "SaiyanWorld-RankingBot/1.0"
+})
 req.body = JSON.generate(payload)
 
 res = http.request(req)
-if res.code.to_i >= 200 && res.code.to_i < 300
-  puts "Ranking enviado ao Discord com sucesso!"
-else
-  abort "Falha ao enviar ao Discord (HTTP #{res.code}): #{res.body}"
+unless res.code.to_i >= 200 && res.code.to_i < 300
+  abort "Erro ao enviar para o Discord (HTTP #{res.code}): #{res.body}"
 end
+
+puts "Mudança detectada no Top #{top_limit}! Ranking publicado no Discord."
